@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Управление сериями событий — Московская афиша</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: #0f172a;
+      color: #fff;
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    header a { color: #93c5fd; text-decoration: none; font-size: 0.9rem; }
+    .container {
+      max-width: 1280px;
+      margin: 24px auto;
+      padding: 0 16px;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 24px;
+    }
+    @media (max-width: 860px) { .container { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      margin-bottom: 20px;
+    }
+    h2, h3 { margin-top: 0; }
+    label { display: block; font-weight: 600; font-size: 0.875rem; margin-bottom: 4px; }
+    input[type="text"], textarea, select {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.95rem;
+      margin-bottom: 12px;
+    }
+    button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.danger { background: var(--danger); padding: 6px 10px; font-size: 0.8rem; }
+    button.danger:hover { background: var(--danger-hover); }
+    .series-item {
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .series-item:hover { border-color: var(--primary); background: #f8fafc; }
+    .series-item.active { border-color: var(--primary); background: #eff6ff; }
+    .series-title { font-weight: 700; }
+    .series-desc { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+    .event-list-box {
+      max-height: 220px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      margin-bottom: 12px;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 6px 4px;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 0.875rem;
+      font-weight: normal;
+      cursor: pointer;
+    }
+    .checkbox-row:last-child { border-bottom: none; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); }
+    th { background: #f8fafc; color: var(--muted); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: #e2e8f0;
+    }
+    .badge.published { background: #dcfce7; color: #166534; }
+    .badge.draft { background: #fef9c3; color: #854d0e; }
+    .badge.cancelled { background: #fee2e2; color: #991b1b; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      display: none;
+      z-index: 100;
+    }
+    .toast.error { background: var(--danger); }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Московская афиша — Серии мероприятий</h1>
+  <div>
+    <a href="/docs" target="_blank">Swagger API ↗</a>
+  </div>
+</header>
+
+<div class="container">
+  <div>
+    <div class="card">
+      <h2>Существующие серии</h2>
+      <div id="series-list">Загрузка...</div>
+    </div>
+
+    <div class="card">
+      <h2>Объединить события в серию</h2>
+      <form id="create-series-form">
+        <label for="new-series-name">Название новой серии *</label>
+        <input type="text" id="new-series-name" placeholder="Например: Летний джазовый цикл" required />
+
+        <label for="new-series-desc">Описание</label>
+        <textarea id="new-series-desc" rows="2" placeholder="Необязательное описание серии"></textarea>
+
+        <label>Выберите события для объединения:</label>
+        <div id="create-events-checkboxes" class="event-list-box">Загрузка событий...</div>
+
+        <button type="submit">Создать серию и объединить</button>
+      </form>
+    </div>
+  </div>
+
+  <div>
+    <div id="series-details-placeholder" class="card">
+      <p style="color: var(--muted); margin: 0;">Выберите серию слева, чтобы просмотреть входящие в неё события или изменить её состав.</p>
+    </div>
+
+    <div id="series-details" style="display: none;">
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+          <div style="flex: 1;">
+            <h2>Редактирование серии</h2>
+            <label for="edit-series-name">Название серии *</label>
+            <input type="text" id="edit-series-name" required />
+            <label for="edit-series-desc">Описание</label>
+            <textarea id="edit-series-desc" rows="2"></textarea>
+            <button type="button" id="save-series-btn">Сохранить изменения</button>
+          </div>
+          <button type="button" id="delete-series-btn" class="danger">Удалить серию</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Добавить события в эту серию</h3>
+        <div style="display: flex; gap: 10px; align-items: flex-start;">
+          <div id="add-events-checkboxes" class="event-list-box" style="flex: 1; margin-bottom: 0;"></div>
+          <button type="button" id="add-selected-events-btn">Добавить выбранные</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>События, входящие в серию (<span id="series-events-count">0</span>)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Название события</th>
+              <th>Дата и время</th>
+              <th>Площадка</th>
+              <th>Статус</th>
+              <th>Действие</th>
+            </tr>
+          </thead>
+          <tbody id="series-events-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  let allSeries = [];
+  let allEvents = [];
+  let selectedSeriesId = null;
+
+  function showToast(msg, isError = false) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = isError ? 'toast error' : 'toast';
+    el.style.display = 'block';
+    setTimeout(() => { el.style.display = 'none'; }, 3500);
+  }
+
+  function uuid() {
+    return crypto.randomUUID ? crypto.randomUUID() : 'idemp-' + Date.now() + '-' + Math.random();
+  }
+
+  async function apiFetch(url, options = {}) {
+    const res = await fetch(url, options);
+    if (res.status === 204) return null;
+    const data = await res.json();
+    if (!res.ok) {
+      const errMsg = data?.error?.message || 'Ошибка запроса';
+      throw new Error(errMsg);
+    }
+    return data;
+  }
+
+  function formatDate(iso) {
+    return new Date(iso).toLocaleString('ru-RU', {
+      day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+  }
+
+  async function loadAllData() {
+    try {
+      const [seriesRes, eventsRes] = await Promise.all([
+        apiFetch('/api/v1/series?page_size=100'),
+        apiFetch('/api/v1/events?page_size=100&include=venue,artist')
+      ]);
+      allSeries = seriesRes.data || [];
+      allEvents = eventsRes.data || [];
+      renderSeriesList();
+      renderCreateEventsCheckboxes();
+      if (selectedSeriesId) {
+        const exists = allSeries.find(s => s.id === selectedSeriesId);
+        if (exists) {
+          selectSeries(selectedSeriesId);
+        } else {
+          selectedSeriesId = null;
+          document.getElementById('series-details').style.display = 'none';
+          document.getElementById('series-details-placeholder').style.display = 'block';
+        }
+      }
+    } catch (e) {
+      showToast('Не удалось загрузить данные: ' + e.message, true);
+    }
+  }
+
+  function renderSeriesList() {
+    const container = document.getElementById('series-list');
+    if (!allSeries.length) {
+      container.innerHTML = '<p style="color: var(--muted);">Серий пока нет.</p>';
+      return;
+    }
+    container.innerHTML = allSeries.map(s => {
+      const count = allEvents.filter(e => e.series_id === s.id).length;
+      return `
+        <div class="series-item ${s.id === selectedSeriesId ? 'active' : ''}" onclick="selectSeries('${s.id}')">
+          <div class="series-title">${escapeHtml(s.name)} <span class="badge">${count} соб.</span></div>
+          ${s.description ? `<div class="series-desc">${escapeHtml(s.description)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderCreateEventsCheckboxes() {
+    const container = document.getElementById('create-events-checkboxes');
+    if (!allEvents.length) {
+      container.innerHTML = '<div style="color: var(--muted);">Нет доступных событий</div>';
+      return;
+    }
+    container.innerHTML = allEvents.map(ev => {
+      const currentSeries = allSeries.find(s => s.id === ev.series_id);
+      const badge = currentSeries ? ` <span class="badge">в серии: ${escapeHtml(currentSeries.name)}</span>` : '';
+      return `
+        <label class="checkbox-row">
+          <input type="checkbox" name="create-ev" value="${ev.id}" />
+          <span><strong>${escapeHtml(ev.title)}</strong> (${formatDate(ev.starts_at)})${badge}</span>
+        </label>
+      `;
+    }).join('');
+  }
+
+  function selectSeries(id) {
+    selectedSeriesId = id;
+    renderSeriesList();
+    const series = allSeries.find(s => s.id === id);
+    if (!series) return;
+
+    document.getElementById('series-details-placeholder').style.display = 'none';
+    document.getElementById('series-details').style.display = 'block';
+    document.getElementById('edit-series-name').value = series.name;
+    document.getElementById('edit-series-desc').value = series.description || '';
+
+    const inSeries = allEvents.filter(e => e.series_id === id);
+    const notInSeries = allEvents.filter(e => e.series_id !== id);
+
+    document.getElementById('series-events-count').textContent = inSeries.length;
+
+    const addBox = document.getElementById('add-events-checkboxes');
+    if (!notInSeries.length) {
+      addBox.innerHTML = '<div style="color: var(--muted);">Все существующие события уже добавлены в эту серию.</div>';
+    } else {
+      addBox.innerHTML = notInSeries.map(ev => {
+        const otherSeries = allSeries.find(s => s.id === ev.series_id);
+        const note = otherSeries ? ` <span class="badge">сейчас в: ${escapeHtml(otherSeries.name)}</span>` : '';
+        return `
+          <label class="checkbox-row">
+            <input type="checkbox" name="add-ev" value="${ev.id}" />
+            <span>${escapeHtml(ev.title)} (${formatDate(ev.starts_at)})${note}</span>
+          </label>
+        `;
+      }).join('');
+    }
+
+    const tbody = document.getElementById('series-events-tbody');
+    if (!inSeries.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="color: var(--muted);">В этой серии пока нет событий.</td></tr>';
+    } else {
+      tbody.innerHTML = inSeries.map(ev => `
+        <tr>
+          <td><strong>${escapeHtml(ev.title)}</strong></td>
+          <td>${formatDate(ev.starts_at)}</td>
+          <td>${ev.venue ? escapeHtml(ev.venue.name) : '—'}</td>
+          <td><span class="badge ${ev.status}">${ev.status}</span></td>
+          <td>
+            <button type="button" class="danger" onclick="detachEvent('${ev.id}')">Убрать из серии</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  document.getElementById('create-series-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('new-series-name').value.trim();
+    const descVal = document.getElementById('new-series-desc').value.trim();
+    const checkedIds = Array.from(document.querySelectorAll('input[name="create-ev"]:checked')).map(cb => cb.value);
+
+    try {
+      const createdSeries = await apiFetch('/api/v1/series', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description: descVal || null })
+      });
+
+      if (checkedIds.length > 0) {
+        const operations = checkedIds.map(id => ({
+          op: 'update',
+          id,
+          fields: { series_id: createdSeries.id }
+        }));
+        await apiFetch('/api/v1/events/bulk', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': uuid()
+          },
+          body: JSON.stringify({ dry_run: false, operations })
+        });
+      }
+
+      document.getElementById('create-series-form').reset();
+      selectedSeriesId = createdSeries.id;
+      showToast('Серия создана и события объединены!');
+      await loadAllData();
+    } catch (err) {
+      showToast('Ошибка: ' + err.message, true);
+    }
+  });
+
+  document.getElementById('save-series-btn').addEventListener('click', async () => {
+    if (!selectedSeriesId) return;
+    const name = document.getElementById('edit-series-name').value.trim();
+    const descVal = document.getElementById('edit-series-desc').value.trim();
+    if (!name) return showToast('Название не может быть пустым', true);
+
+    try {
+      await apiFetch(`/api/v1/series/${selectedSeriesId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description: descVal || null })
+      });
+      showToast('Серия обновлена');
+      await loadAllData();
+    } catch (err) {
+      showToast('Ошибка: ' + err.message, true);
+    }
+  });
+
+  document.getElementById('delete-series-btn').addEventListener('click', async () => {
+    if (!selectedSeriesId) return;
+    try {
+      await apiFetch(`/api/v1/series/${selectedSeriesId}`, { method: 'DELETE' });
+      showToast('Серия удалена');
+      selectedSeriesId = null;
+      await loadAllData();
+    } catch (err) {
+      showToast('Нельзя удалить серию, пока в ней есть события (сначала отвяжите их)', true);
+    }
+  });
+
+  document.getElementById('add-selected-events-btn').addEventListener('click', async () => {
+    if (!selectedSeriesId) return;
+    const checkedIds = Array.from(document.querySelectorAll('input[name="add-ev"]:checked')).map(cb => cb.value);
+    if (!checkedIds.length) return showToast('Выберите хотя бы одно событие', true);
+
+    try {
+      const operations = checkedIds.map(id => ({
+        op: 'update',
+        id,
+        fields: { series_id: selectedSeriesId }
+      }));
+      await apiFetch('/api/v1/events/bulk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': uuid()
+        },
+        body: JSON.stringify({ dry_run: false, operations })
+      });
+      showToast('События добавлены в серию');
+      await loadAllData();
+    } catch (err) {
+      showToast('Ошибка: ' + err.message, true);
+    }
+  });
+
+  async function detachEvent(eventId) {
+    try {
+      await apiFetch(`/api/v1/events/${eventId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ series_id: null })
+      });
+      showToast('Событие убрано из серии');
+      await loadAllData();
+    } catch (err) {
+      showToast('Ошибка: ' + err.message, true);
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  }
+
+  loadAllData();
+</script>
+</body>
+</html>
